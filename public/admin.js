@@ -1,3 +1,5 @@
+let offsetPage=0
+function turn(n){if(!busy){offsetPage=Math.max(0,offsetPage+n);load()}}
 const $=id=>document.getElementById(id),esc=x=>String(x).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';')
 let credential='',expiryTimer,db,page='Overview',busy=false
 const fmt=n=>n.toLocaleString('en-KE'),kes=n=>'KES '+fmt(n),sum=a=>a.reduce((s,o)=>s+o.food+(o.fee||0),0)
@@ -19,12 +21,13 @@ async function load(silent=false){
  if(busy)return
  busy=true
  try{
- const data=await api('dashboard')
- if(!db)$('branch').innerHTML='<option value="">All branches</option>'+data.branches.map(b=>`<option value="${b.slug}">${esc(b.name)}</option>`).join('')
+ $('branch').disabled=$('period').disabled=true
+ const data=await api('dashboard',{page:offsetPage,branch:$('branch').value,days:+$('period').value})
+ if(!db||JSON.stringify(db.branches)!==JSON.stringify(data.branches))$('branch').innerHTML='<option value="">All branches</option>'+data.branches.map(b=>`<option value="${b.slug}">${esc(b.name)}</option>`).join('')
  db=data;$('workspace').hidden=false;$('login').hidden=true;$('logout').hidden=false;$('message').textContent=''
  draw()
  }catch(e){if(!silent||db)$('message').textContent=e.message}
- finally{busy=false}
+ finally{busy=false;$('branch').disabled=$('period').disabled=false}
 }
 function count(rows,key){
  const m=new Map()
@@ -42,7 +45,7 @@ function pie(title,rows){
 }
 function trend(paid){
  const length=Math.min(14,+$('period').value||14),days=Array.from({length},(_,i)=>day(Date.now())-length+1+i)
- const vals=days.map(d=>sum(paid.filter(o=>day(o.paid)===d))),peak=Math.max(1,...vals)
+ const vals=days.map(d=>db.stats?(db.stats.daily[d]||0):sum(paid.filter(o=>day(o.paid)===d))),peak=Math.max(1,...vals)
  const pts=vals.map((n,i)=>[length===1?240:10+i*460/(length-1),184-165*n/peak])
  const date=d=>new Date(d*86400000).toISOString().slice(5,10)
  return `<section><h2>Daily receipts</h2><small>Last ${length} day${length===1?'':'s'} · Peak ${kes(Math.max(...vals))}</small>
@@ -62,18 +65,19 @@ function draw(){
  const events=filter(db.events),ratings=filter(db.ratings),feedback=filter(db.feedback)
  const views=events.filter(e=>e.action==='View'),sales=orders.flatMap(o=>o.items)
  const refunds=filter(db.orders.filter(o=>o.refund).map(o=>({...o,time:o.refund.time})))
- const cards='<div class="cards">'+[['Confirmed receipts',kes(sum(paid)),'Gross · incl. delivery'],['Net receipts',kes(sum(paid)-sum(refunds)),kes(sum(refunds))+' refunded'],['In progress',orders.filter(o=>o.state!=='Completed').length,'Awaiting fulfilment'],...(page==='Overview'||page==='Feedback'?[['Guest rating',ratings.length?(ratings.reduce((s,r)=>s+r.stars,0)/ratings.length).toFixed(1)+' ★':'—',ratings.length+' branch ratings']]:[['Orders',orders.length,'Excludes cancellations']])].map(([k,v,n])=>`<section><small>${k}</small><strong>${v}</strong><small>${n}</small></section>`).join('')+'</div>'
+ const cards='<div class="cards">'+[['Confirmed receipts',kes(db.stats?+db.stats.gross:sum(paid)),'Gross · incl. delivery'],['Net receipts',kes(db.stats?+db.net:sum(paid)-sum(refunds)),kes(db.stats?+db.stats.refunds:sum(refunds))+' refunded'],['In progress',db.stats?.pending??orders.filter(o=>o.state!=='Completed').length,'Awaiting fulfilment'],...(page==='Overview'||page==='Feedback'?[['Guest rating',db.stats?(db.stats.score?db.stats.score+' ★':'—'):ratings.length?(ratings.reduce((s,r)=>s+r.stars,0)/ratings.length).toFixed(1)+' ★':'—',(db.stats?.ratings??ratings.length)+' branch ratings']]:[['Orders',db.stats?.total??orders.length,'Excludes cancellations']])].map(([k,v,n])=>`<section><small>${k}</small><strong>${v}</strong><small>${n}</small></section>`).join('')+'</div>'
  const grid=(...parts)=>'<div class="grid">'+parts.join('')+'</div>'
  let html=''
- if(page==='Overview')html=grid(trend(paid),pie('Order mix',count(orders,'kind')))+grid(bars('Most viewed',count(views,'dish')),bars('Units ordered',count(sales,'dish')))
- if(page==='Menu insights')html=grid(bars('Dish views',count(views,'dish')),bars('Units ordered',count(sales,'dish')))+grid(bars('Category interest',count(events.filter(x=>x.action==='Category'),'category')),bars('Saved & liked',count(events.filter(x=>x.action==='Like'),'dish')))
+ if(page==='Overview')html=grid(trend(paid),pie('Order mix',db.stats?.mix??count(orders,'kind')))+grid(bars('Most viewed',db.stats?.views??count(views,'dish')),bars('Units ordered',db.stats?.units??count(sales,'dish')))
+ if(page==='Menu insights')html=grid(bars('Dish views',db.stats?.views??count(views,'dish')),bars('Units ordered',db.stats?.units??count(sales,'dish')))+grid(bars('Category interest',count(events.filter(x=>x.action==='Category'),'category')),bars('Saved & liked',count(events.filter(x=>x.action==='Like'),'dish')))
  if(page==='Menu insights')html+=grid(bars('Add & pairing clicks',count(events.filter(x=>['Add','Pair','Order now'].includes(x.action)),'dish')),bars('Taste prompts shown',count(events.filter(x=>x.action==='Taste prompt'),'dish')))
  if(['Orders','Kitchen','Deliveries','Payments'].includes(page))html=operations(page==='Payments'?db.orders.filter(o=>filter([{branch:o.branch,time:o.refund?.time||o.paid||o.time}]).length):all)
 
  if(page==='Activity')html=grid(bars('Interactions',count(events,'action')),'<section><h2>Latest activity</h2><div class="feed">'+(events.slice(0,150).map(e=>line(esc(e.branch)+' · '+esc(e.action)+' '+esc(e.dish||e.category),stamp(e.time))).join('')||empty)+'</div></section>')
  if(page==='Customers')html='<section><h2>Order contacts</h2>'+(count(all,'phone').map(([phone,n])=>line(esc(all.find(o=>o.phone===phone).name)+' · '+esc(phone),n+' orders')).join('')||empty)+'</section>'
  if(page==='Feedback')html=grid(bars('Service experience',count([...feedback,...ratings],'service')),pie('Visited a café',count([...feedback,...ratings],'visited')))+'<section><h2>Guest notes</h2>'+([...feedback,...ratings].sort((a,b)=>b.time-a.time).map(x=>line(esc(x.branch)+' · '+esc(x.service)+' '+(x.stars?'★'.repeat(x.stars):'')+'<br>'+esc(x.comment),stamp(x.time))).join('')||empty)+'</section>'
- $('content').innerHTML=(page==='Staff'?'':cards)+html+'<small>Receipts use payment date. Payments use the latest refund or payment date, otherwise placement. Orders use placement date. Activity covers up to 90 days.</small>'
+ if(db.stats&&page!=='Overview')html=`<section><button onclick="turn(-1)" ${db.page?'':'disabled'}>← Previous</button> Page ${db.page+1} <button onclick="turn(1)" ${db.more?'':'disabled'}>Next →</button><br><small>Filters, contacts and activity details cover this page. Summary cards, dish views and units cover the selected period.</small></section>`+html
+ $('content').innerHTML=(page==='Staff'?'':cards)+html+'<small>Receipts use payment date. Payments use the latest refund or payment date, otherwise placement. Orders use placement date. </small>'
  if($('rows'))fillRows()
 }
 setupOps()
@@ -99,5 +103,5 @@ async function signin(){
 }
 $('logout').onclick=()=>{credential='';window.google?.accounts?.id?.disableAutoSelect();location.reload()}
 window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()})
-$('branch').onchange=$('period').onchange=draw;$('refresh').onclick=()=>load()
+$('branch').onchange=$('period').onchange=()=>{if(db?.stats){offsetPage=0;load()}else draw()};$('refresh').onclick=()=>load()
 signin();setInterval(()=>{if(db&&!document.hidden&&!$('drawer').open&&page!=='Staff'&&!document.activeElement.closest('.filters'))load()},15000)

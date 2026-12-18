@@ -5,3 +5,14 @@ private/
 *.sqlite*
 *.zip
 *.log
+
+*.csv
+*.pem
+*.dump
+runtime.env
+
+*.key
+*.pfx
+*.p12
+*.crt
+!supabase-root.crt

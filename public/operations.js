@@ -51,6 +51,7 @@ function fillRows(){
 }
 const fieldBox=(key,label,def='',extra='required')=>`<label>${label}<input name="${key}" value="${esc(def)}" ${extra}></label>`
 function action(name,title,fields=''){
+ if(selectedOrder.permitted&&!selectedOrder.permitted.includes(name))return ''
  return `<form data-task="${name}">${fields}<button class="${['Cancelled','Priority'].includes(name)?'':'primary'}">${title}</button></form>`
 }
 function openOrder(i){
@@ -59,7 +60,7 @@ function openOrder(i){
  const mins=fieldBox('minutes','Minutes from now · optional','','type="number" min="1" max="720"')
  const assign=fieldBox('assigned','Assigned to',o.assigned||db.actor||'')
  const hand=fieldBox('recipient','Received by or table')
- const fields={Preparing:assign+mins,Quoted:fieldBox('fee','Delivery fee in KES','','type="number" required min="0"'), 'Out for delivery':fieldBox('rider','Rider or delivery partner'),'Picked up':hand,Delivered:hand,Served:hand}
+ const fields={Preparing:assign+mins,Quoted:fieldBox('fee','Delivery fee in KES','','type="number" required min="0"'), 'Out for delivery':fieldBox('rider','Rider Google email for tracking, or partner name'),'Picked up':hand,Delivered:hand,Served:hand}
  const labels={Preparing:'Start preparation',Quoted:'Send quote',Ready:'Mark ready',Completed:'Close completed order','Out for delivery':'Dispatch',Delivered:'Confirm delivery','Picked up':'Confirm pickup',Served:'Confirm served'}
  const payFields=`<label>Actual method<select name="method">${['Cash','M-PESA','Card','Transfer'].map(v=>'<option '+(method(o)===v?'selected':'')+'>'+v+'</option>').join('')}</select></label>
  ${fieldBox('amount','Amount received · KES',sum([o]),'type="number" required min="1"')}${fieldBox('code','Transaction code · optional for cash',o.reference||'','maxlength="48"')}
